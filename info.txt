@@ -1,0 +1,33 @@
+1. debug.h era pe SDI_PR_CLOSE (cauza principală)
+
+printf trimite textul prin funcția _write din debug.c. Aceasta alege drumul după SDI_PRINT din debug.h:
+
+SDI_PR_CLOSE → trimite pe UART (PD5)
+SDI_PR_OPEN → trimite prin SDI (PD1, spre WCH-LinkE)
+
+Era pe CLOSE, deci pe UART. Doar că UART-ul nu fusese pornit niciodată: am apelat SDI_Printf_Enable(), nu USART_Printf_Init(). Codul de trimitere așteaptă la nesfârșit un flag de la UART care nu vine:
+
+c
+while (USART_GetFlagStatus(USART1, USART_FLAG_TC) == RESET);
+
+Rezultatul: programul se bloca la primul printf și nu trimitea nimic.
+
+2. Fără Clean, debug.c putea rămâne compilat cu valoarea veche
+
+Ai schimbat valoarea în debug.h, dar decizia se ia la compilarea lui debug.c. Dacă MounRiver nu-l recompila, programul rămânea cu varianta pe UART, deși în header scria OPEN. Clean + Build forțează recompilarea.
+
+3. Bifa „Enable SDI Printf” lipsea în proiectul nou
+
+Pe varianta SDI, printf pune textul în registrele de debug DATA0 și DATA1, apoi așteaptă ca WCH-LinkE să le citească:
+
+c
+while (*(DEBUG_DATA0_ADDRESS) != 0u) { }
+
+WCH-LinkE le citește doar dacă e bifat Enable SDI Printf. Fără bifă, primul mesaj intra în registre, nimeni nu-l prelua, iar al doilea printf aștepta la nesfârșit. Bifa se salvează separat pentru fiecare proiect, deci la proiectul nou trebuia pusă din nou.
+
+4. Te uitai în locul greșit și, la un moment dat, în proiectul greșit
+
+Fereastra Output din MounRiver arată doar jurnalul de programare. printf ajunge pe portul serial al WCH-LinkE, deci îl vezi doar în PuTTY, pe COM9, la 115200.
+O vreme ai lucrat în proiectul CH32H415REU, care e pentru alt cip. Orice ai fi modificat acolo nu ajungea pe placa ta.
+
+Pe scurt: printf trimitea pe un UART oprit (punctul 1), care putea rămâne compilat așa (punctul 2). Iar pe SDI, programatorul nu asculta mesajele (punctul 3). Fiecare dintre primele trei era suficientă ca să nu apară nimic în PuTTY.
